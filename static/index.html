@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Voice Site Lookup — POC</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --border: #2a2e38;
+    --text: #e7e9ee;
+    --muted: #8b909c;
+    --accent: #4f7cff;
+    --accent-hot: #ff4f5e;
+    --good: #3ddc84;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 40px 20px;
+  }
+  .container { width: 100%; max-width: 640px; }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 28px; }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 20px;
+  }
+
+  .record-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  button {
+    border: none;
+    border-radius: 8px;
+    padding: 12px 20px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s ease, transform 0.1s ease;
+  }
+  button:active { transform: scale(0.97); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  #recordBtn { background: var(--accent); color: white; }
+  #recordBtn.recording { background: var(--accent-hot); }
+  #sendBtn { background: var(--good); color: #0a1a10; }
+  #sendBtn:disabled { background: var(--border); color: var(--muted); }
+
+  .status {
+    font-size: 13px;
+    color: var(--muted);
+    margin-left: 4px;
+  }
+  .status.recording { color: var(--accent-hot); }
+
+  audio { width: 100%; margin-top: 16px; display: none; }
+  audio.visible { display: block; }
+
+  .field-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .field-value {
+    background: #0c0e13;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    font-size: 14px;
+    line-height: 1.5;
+    margin-bottom: 16px;
+    min-height: 20px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .field-value.empty { color: var(--muted); font-style: italic; }
+
+  .params-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 12px;
+  }
+  .param-box {
+    background: #0c0e13;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    text-align: center;
+  }
+  .param-box .field-label { margin-bottom: 8px; }
+  .param-box .param-value {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .param-box .param-value.empty { color: var(--muted); font-weight: 400; font-style: italic; font-size: 13px; }
+
+  .spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    vertical-align: middle;
+    margin-right: 8px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .error-box {
+    background: rgba(255, 79, 94, 0.1);
+    border: 1px solid rgba(255, 79, 94, 0.3);
+    color: #ff9099;
+    border-radius: 8px;
+    padding: 12px 14px;
+    font-size: 13px;
+    margin-top: 16px;
+  }
+
+  .hint { font-size: 12px; color: var(--muted); margin-top: 14px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Voice Site Lookup — POC</h1>
+  <div class="subtitle">Record a voice command, send it through the pipeline, inspect every stage.</div>
+
+  <div class="panel">
+    <div class="record-row">
+      <button id="recordBtn">● Record</button>
+      <span id="status" class="status">Idle</span>
+    </div>
+    <audio id="audioPlayback" controls></audio>
+    <div class="hint">Records using your browser's native MediaRecorder API (webm/opus) — the same format your PowerApp Microphone control produces.</div>
+  </div>
+
+  <div class="panel">
+    <button id="sendBtn" disabled>Send to Pipeline →</button>
+  </div>
+
+  <div id="resultsPanel" class="panel" style="display:none;">
+    <div class="field-label">Raw Transcript (Whisper)</div>
+    <div id="transcriptValue" class="field-value empty">—</div>
+
+    <div class="field-label">Preprocessed Text</div>
+    <div id="preprocessedValue" class="field-value empty">—</div>
+
+    <div class="field-label">Extracted Parameters</div>
+    <div class="params-grid">
+      <div class="param-box">
+        <div class="field-label">Company</div>
+        <div id="companyValue" class="param-value empty">—</div>
+      </div>
+      <div class="param-box">
+        <div class="field-label">Suburb / City</div>
+        <div id="suburbValue" class="param-value empty">—</div>
+      </div>
+      <div class="param-box">
+        <div class="field-label">State / Region</div>
+        <div id="stateValue" class="param-value empty">—</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="errorPanel"></div>
+</div>
+
+<script>
+let mediaRecorder;
+let audioChunks = [];
+let recordedBlob = null;
+
+const recordBtn = document.getElementById('recordBtn');
+const sendBtn = document.getElementById('sendBtn');
+const statusEl = document.getElementById('status');
+const audioPlayback = document.getElementById('audioPlayback');
+const resultsPanel = document.getElementById('resultsPanel');
+const errorPanel = document.getElementById('errorPanel');
+
+let isRecording = false;
+
+recordBtn.addEventListener('click', async () => {
+  if (!isRecording) {
+    await startRecording();
+  } else {
+    stopRecording();
+  }
+});
+
+async function startRecording() {
+  errorPanel.innerHTML = '';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioChunks = [];
+
+    // webm/opus - matches what PowerApps' Microphone control produces,
+    // and what the existing pipeline was tested against.
+    mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+
+    mediaRecorder.ondataavailable = (event) => {
+      if (event.data.size > 0) audioChunks.push(event.data);
+    };
+
+    mediaRecorder.onstop = () => {
+      recordedBlob = new Blob(audioChunks, { type: 'audio/webm' });
+      audioPlayback.src = URL.createObjectURL(recordedBlob);
+      audioPlayback.classList.add('visible');
+      sendBtn.disabled = false;
+      stream.getTracks().forEach(track => track.stop());
+    };
+
+    mediaRecorder.start();
+    isRecording = true;
+    recordBtn.textContent = '■ Stop';
+    recordBtn.classList.add('recording');
+    statusEl.textContent = 'Recording...';
+    statusEl.classList.add('recording');
+    sendBtn.disabled = true;
+    resultsPanel.style.display = 'none';
+  } catch (err) {
+    showError('Could not access microphone: ' + err.message);
+  }
+}
+
+function stopRecording() {
+  mediaRecorder.stop();
+  isRecording = false;
+  recordBtn.textContent = '● Record';
+  recordBtn.classList.remove('recording');
+  statusEl.textContent = 'Recorded — ready to send';
+  statusEl.classList.remove('recording');
+}
+
+sendBtn.addEventListener('click', async () => {
+  if (!recordedBlob) return;
+
+  errorPanel.innerHTML = '';
+  sendBtn.disabled = true;
+  sendBtn.innerHTML = '<span class="spinner"></span>Processing...';
+
+  const formData = new FormData();
+  formData.append('audio', recordedBlob, 'recording.webm');
+
+  try {
+    const response = await fetch('/api/process-audio', {
+      method: 'POST',
+      body: formData,
+    });
+
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      throw new Error(errBody.detail || `Server returned ${response.status}`);
+    }
+
+    const data = await response.json();
+    displayResults(data);
+  } catch (err) {
+    showError('Request failed: ' + err.message);
+  } finally {
+    sendBtn.disabled = false;
+    sendBtn.textContent = 'Send to Pipeline →';
+  }
+});
+
+function displayResults(data) {
+  setField('transcriptValue', data.transcript);
+  setField('preprocessedValue', data.preprocessed);
+  setParam('companyValue', data.company);
+  setParam('suburbValue', data.suburb);
+  setParam('stateValue', data.state);
+  resultsPanel.style.display = 'block';
+}
+
+function setField(id, value) {
+  const el = document.getElementById(id);
+  const trimmed = (value || '').trim();
+  el.textContent = trimmed || '(empty)';
+  el.classList.toggle('empty', !trimmed);
+}
+
+function setParam(id, value) {
+  const el = document.getElementById(id);
+  const trimmed = (value || '').trim();
+  el.textContent = trimmed || 'not detected';
+  el.classList.toggle('empty', !trimmed);
+}
+
+function showError(message) {
+  errorPanel.innerHTML = `<div class="error-box">${message}</div>`;
+}
+</script>
+</body>
+</html>
